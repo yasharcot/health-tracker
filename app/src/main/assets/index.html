@@ -1,1 +1,152 @@
-placeholder
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Health</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Roboto,sans-serif;background:#121315;color:#eceef1;min-height:100vh}
+main{max-width:420px;margin:0 auto;padding:24px 16px 36px}
+h1{font-size:22px;font-weight:500;margin:4px 4px 18px;letter-spacing:.2px}
+.card{background:linear-gradient(160deg,#1f2227,#1a1c20);border:1px solid #2a2d33;border-radius:16px;padding:16px;margin-bottom:12px;--a:#e07a72}
+.card.steps{--a:#8fcaa5}
+.card.sleep{--a:#e7a6c4}
+.card.water{--a:#d8dde3;background:#0d0e10;border-color:#25282d}
+.head{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:500}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--a);opacity:.9}
+.field{display:flex;align-items:center;gap:8px;margin-top:12px;background:#15171a;border:1px solid #2a2d33;border-radius:10px;padding:0 12px;height:46px;transition:border-color .2s}
+.field:focus-within{border-color:var(--a)}
+.field input{flex:1;min-width:0;border:none;background:transparent;font-size:16px;color:#eceef1;outline:none}
+.field input::placeholder{color:#5d646e}
+.field span{font-size:13px;color:#8a9099}
+.water-total{font-size:24px;font-weight:500;margin-top:12px}
+.water-total small{font-size:14px;color:#8a9099;font-weight:400}
+.bar{height:6px;background:#2a2d33;border-radius:6px;margin-top:12px;overflow:hidden}
+.bar div{height:100%;width:0;background:var(--a);border-radius:6px;transition:width .3s}
+button{margin-top:14px;width:100%;height:46px;border:none;border-radius:10px;background:var(--a);color:#121315;font-size:15px;font-weight:500}
+button:active{opacity:.85}
+h1{display:flex;align-items:center;gap:10px}
+button.back{font:inherit;color:inherit}
+.value{font-size:15px;color:#8a9099;font-weight:400}
+button.back{width:38px;height:38px;margin:0;background:#1f2227;border:1px solid #2a2d33;font-size:18px}
+.line{display:flex;justify-content:space-between;align-items:baseline;padding:14px 0;border-top:1px solid #2a2d33}
+.line:first-child{border-top:0}
+.line span{font-size:14px;color:#8a9099}
+.line b{font-size:20px;font-weight:500}
+.err{font-size:13px;color:#e07a72;margin-top:6px}
+button.open{display:flex;align-items:center;justify-content:space-between;width:100%;height:28px;margin:0;padding:0;background:none;color:inherit;font:inherit}
+.quick{display:flex;gap:8px;margin-top:12px}
+.quick .field{flex:1;min-width:0;margin:0}
+.quick button{width:72px;margin:0;flex:none}
+.err:empty{display:none}
+button{touch-action:manipulation}
+.pair{display:flex;gap:8px}
+.pair button{flex:1}
+.pair .minus{background:transparent;color:#d8dde3;border:1px solid #2a2d33}
+button:disabled{opacity:.35}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+var mem = {};
+var store = {
+  get: function (k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } },
+  set: function (k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} }
+};
+var app = document.getElementById('app');
+var info = {
+  hr: { name: 'Heart rate', cls: '', unit: 'BPM', min: 30, max: 220, step: '1' },
+  steps: { name: 'Steps', cls: 'steps', unit: 'steps', min: 0, max: 100000, step: '1', goal: 8000 },
+  sleep: { name: 'Sleep', cls: 'sleep', unit: 'hours', min: 0.1, max: 24, step: '0.1', goal: 7.5 }
+};
+
+function today() { return new Date().toDateString(); }
+function load(k) { try { return JSON.parse(store.get('log_' + k)) || []; } catch (e) { return []; } }
+function save(k, list) { store.set('log_' + k, JSON.stringify(list)); }
+
+// Carry over values typed into the first version of the app.
+Object.keys(info).forEach(function (k) {
+  var v = parseFloat(store.get(k));
+  if (v > 0 && !store.get('log_' + k)) save(k, [{ t: Date.now(), v: v }]);
+});
+
+// Entries from the last 7 days, oldest first.
+function recent(k) {
+  var from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - 6);
+  return load(k).filter(function (e) { return e.t >= from.getTime(); });
+}
+function show(k, v) {
+  if (v == null) return '--';
+  if (k === 'sleep') { var m = Math.round(v * 60); return Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
+  return Math.round(v).toLocaleString() + (k === 'hr' ? ' BPM' : '');
+}
+function latest(k) { var l = recent(k); return l.length ? l[l.length - 1].v : null; }
+function average(k) { var l = recent(k); return l.length ? l.reduce(function (s, e) { return s + e.v; }, 0) / l.length : null; }
+function line(label, value) { return '<div class="line"><span>' + label + '</span><b>' + value + '</b></div>'; }
+// Water is saved with its date, so the total starts at 0 every day.
+var shownDay = today();
+function water() {
+  try {
+    var w = JSON.parse(store.get('water_day'));
+    return w.d === today() ? w.ml : 0;
+  } catch (e) { return 0; }
+}
+function setWater(ml) { store.set('water_day', JSON.stringify({ d: today(), ml: Math.max(0, ml) })); }
+function waterCard() {
+  var ml = water();
+  return '<div class="head"><span class="dot"></span>Water</div><div class="water-total">' + ml.toLocaleString() + ' <small>/ 2,500 ml today</small></div><div class="bar"><div style="width:' + Math.min(100, ml / 25) + '%"></div></div>' +
+    '<div class="pair"><button id="remove" class="minus"' + (ml ? '' : ' disabled') + '>&minus;250 ml</button><button id="add">+250 ml</button></div>';
+}
+// Update only the water card, so numbers being typed in other boxes are kept.
+function renderWater() { var c = document.getElementById('watercard'); if (c) c.innerHTML = waterCard(); }
+
+function field(k) {
+  var i = info[k];
+  return '<div class="field"><input type="number" inputmode="decimal" step="' + i.step + '" placeholder="Enter ' + (k === 'hr' ? 'BPM' : i.unit) + '" aria-label="' + i.name + '"><span>' + i.unit + '</span></div>';
+}
+function home() {
+  return '<h1>My health</h1>' + Object.keys(info).map(function (k) {
+    return '<section class="card ' + info[k].cls + '"><button class="open" data-go="' + k + '"><span class="head"><span class="dot"></span>' + info[k].name + '</span><span class="value">' + show(k, latest(k)) + ' &rsaquo;</span></button>' +
+      '<form data-k="' + k + '" novalidate><div class="quick">' + field(k) + '<button>Save</button></div><div class="err"></div></form></section>';
+  }).join('') +
+    '<section class="card water" id="watercard">' + waterCard() + '</section>';
+}
+function detail(k) {
+  var i = info[k];
+  return '<h1><button class="back" id="back" aria-label="Back">&larr;</button>' + i.name + '</h1>' +
+    '<section class="card ' + i.cls + '">' + line('Latest', show(k, latest(k))) + line('7-day average', show(k, average(k))) + (i.goal ? line('Daily goal', show(k, i.goal)) : '') + '</section>' +
+    '<form class="card ' + i.cls + '" data-k="' + k + '" novalidate>' + field(k) + '<div class="err"></div><button>Save</button></form>';
+}
+function current() { var k = location.hash.slice(1); return info[k] ? k : ''; }
+function render() { app.innerHTML = current() ? detail(current()) : home(); }
+
+app.addEventListener('click', function (ev) {
+  var b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.go) location.hash = b.dataset.go;
+  else if (b.id === 'back') history.back();
+  else if (b.id === 'add') { setWater(water() + 250); renderWater(); }
+  else if (b.id === 'remove') { setWater(water() - 250); renderWater(); }
+});
+app.addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var f = ev.target, k = f.dataset.k, i = info[k], v = parseFloat(f.querySelector('input').value);
+  if (!(v >= i.min && v <= i.max)) { f.querySelector('.err').textContent = 'Enter a value from ' + i.min + ' to ' + i.max + '.'; return; }
+  var list = load(k);
+  // Steps and sleep keep one total per day; heart rate keeps every reading.
+  if (k !== 'hr') list = list.filter(function (e) { return new Date(e.t).toDateString() !== today(); });
+  list.push({ t: Date.now(), v: k === 'sleep' ? v : Math.round(v) });
+  save(k, list);
+  render();
+});
+window.addEventListener('hashchange', render);
+// If the app stays open past midnight, refresh the water total.
+function checkDay() { if (shownDay !== today()) { shownDay = today(); renderWater(); } }
+document.addEventListener('visibilitychange', checkDay);
+setInterval(checkDay, 30000);
+render();
+</script>
+</body>
+</html>
